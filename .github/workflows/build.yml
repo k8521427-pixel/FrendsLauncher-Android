@@ -1,0 +1,77 @@
+name: Build FrendsLauncher Android
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout FrendsLauncher overlay
+        uses: actions/checkout@v4
+        with:
+          path: overlay
+
+      - name: Checkout Amethyst upstream
+        uses: actions/checkout@v4
+        with:
+          repository: AngelAuraMC/Amethyst-Android
+          ref: v3_openjdk
+          submodules: "recursive"
+          path: src
+
+      - name: Apply FrendsLauncher overlay
+        run: |
+          cp -r overlay/app_pojavlauncher src/
+          cp overlay/FRENDS.md src/
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v3
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Get JRE 8
+        uses: dawidd6/action-download-artifact@v9
+        with:
+          workflow: build.yml
+          path: src/app_pojavlauncher/src/main/assets/components/jre
+          workflow_conclusion: completed
+          repo: AngelAuraMC/angelauramc-openjdk-build
+          branch: buildjre8
+          name: jre8-pojav
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: false
+          gradle-version: "9.6.1"
+
+      - name: Run scripts
+        working-directory: src
+        run: |
+          ./scripts/languagelist_updater.sh
+          mkdir out
+
+      - name: Build APK
+        working-directory: src
+        run: |
+          gradle :app_pojavlauncher:assembleDebug
+          mv app_pojavlauncher/build/outputs/apk/debug/app_pojavlauncher-debug.apk ../FrendsLauncher-Android.apk
+          md5sum ../FrendsLauncher-Android.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FrendsLauncher-Android
+          path: FrendsLauncher-Android.apk
+
+      - name: Publish release v0.1.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create v0.1.0 FrendsLauncher-Android.apk --repo ${{ github.repository }} --title "FrendsLauncher Android v0.1.0" --notes "First FrendsLauncher Android build on the Amethyst base. New design with modpack cards, empty state with a create button, own package com.kaktys.frendslauncher.debug, game folder games/FrendsLauncher. Card art is gradient placeholders for now." || gh release upload v0.1.0 FrendsLauncher-Android.apk --repo ${{ github.repository }} --clobber
